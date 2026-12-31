@@ -414,6 +414,7 @@ f_macro(t) =>
 
 var int   rDir = 0      // 1 = watching a sell-model SMR, -1 = buy-model SMR
 var float rExt = na
+var int   rExtB = na    // bar that set rExt (raid extreme)
 var int   rBar = na
 var float rCisd = na
 var float rMss = na
@@ -425,6 +426,7 @@ var bool  rTw = false
 if mDir == 1 and rDir == 0 and not na(bslTaken) and bslTaken > mHi and (not zoneOn or high > eq)
     rDir := 1
     rExt := high
+    rExtB := bar_index
     rBar := bar_index
     rCisd := f_seriesOpen(true)
     rMss := lastSL
@@ -435,6 +437,7 @@ if mDir == 1 and rDir == 0 and not na(bslTaken) and bslTaken > mHi and (not zone
 if mDir == -1 and rDir == 0 and not na(sslTaken) and sslTaken < mLo and (not zoneOn or low < eq)
     rDir := -1
     rExt := low
+    rExtB := bar_index
     rBar := bar_index
     rCisd := f_seriesOpen(false)
     rMss := lastSH
@@ -459,18 +462,23 @@ if rDir != 0
         fI := false
     if rDir == 1 and high > rExt
         rExt := high
+        rExtB := bar_index
         rCisd := f_seriesOpen(true)
         fC := false
         fM := false
         fI := false
     if rDir == -1 and low < rExt
         rExt := low
+        rExtB := bar_index
         rCisd := f_seriesOpen(false)
         fC := false
         fM := false
         fI := false
-    fC := fC or (rDir == 1 ? low <= rCisd - mt : high >= rCisd + mt)
-    fM := fM or (not na(rMss) and (rDir == 1 ? low <= rMss - mt : high >= rMss + mt))
+    // The raid extreme must come first. On the bar that sets it, the opposite wick may be older than the extreme, so only the
+    // close is known to be later; trade-through (wick) counts from the next bar on.
+    pxC = bar_index > rExtB ? (rDir == 1 ? low : high) : close
+    fC := fC or (rDir == 1 ? pxC <= rCisd - mt : pxC >= rCisd + mt)
+    fM := fM or (not na(rMss) and (rDir == 1 ? pxC <= rMss - mt : pxC >= rMss + mt))
     fI := fI or (not na(rIfvg) and (rDir == 1 ? close < rIfvg : close > rIfvg))
     ss = rDir == 1 ? ssBear : ssBull
     hq = rDir == 1 ? rExt >= hLo + 0.75 * (hHi - hLo) : rExt <= hLo + 0.25 * (hHi - hLo)

@@ -11,7 +11,7 @@ no broker integration, not financial advice.
 | `kb/` | knowledge base in our own words: series digests, concept cards, `key-levels.md`, `mmxm-spec.md` |
 | `pine/lib/` | Pine v6 detector libraries (`ict_core`, `ict_time`) |
 | `pine/indicators/` | `mmxm_v2` (liquidity rays, OC, SMR score, phase engine), `ict_dr_dol`, levels viewer |
-| `pine/strategies/` | `mmxm_v2.pine` v3.1 — HTF bias, nested premium/discount filter, dynamic % risk sizing |
+| `pine/strategies/` | `mmxm_v2.pine` v3.3 — HTF structure bias, fixed size; nested premium/discount filter and dynamic % risk are optional (off) |
 | `backtests/` | one report per backtest round |
 | `scripts/` | transcript download + cleaning helpers |
 
