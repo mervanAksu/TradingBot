@@ -1,5 +1,5 @@
 //@version=6
-// ICT MMXM v2 strategy v3.1 — nested premium/discount + dynamic risk. (Base: indicator) — liquidity rays, OC from relative-equal highs/lows, market-phase engine (Quarterly-Theory style
+// ICT MMXM v2 strategy v3.2 — nested premium/discount + dynamic risk (micro-step sizing). (Base: indicator) — liquidity rays, OC from relative-equal highs/lows, market-phase engine (Quarterly-Theory style
 // time grid + observed price behaviour), sequential SMT (SSMT) vs a correlated index, SMR signal with confluence score.
 // Ideas: kb/mmxm-spec.md, kb/concepts/{relative-equal-hl, smt, session-ranges, power-of-3}.md; quarter grid inspired by
 // Daye's Quarterly Theory (day 18:00-18:00 NY in four 6h quarters, each 6h session in four 90-min quarters, AMDX roles).
@@ -88,6 +88,8 @@ ctRiskK  = input.float(0.5, "Counter-trend trades: risk multiplier", step = 0.1,
 maxQty   = input.int(40, "Max contracts", minval = 1, group = gZ)
 tp1Pct   = input.float(50.0, "TP1 share of contracts (%)", step = 5, group = gZ)
 tp2Pct   = input.float(25.0, "TP2 share of contracts (%)", step = 5, group = gZ)
+useMicro = input.bool(true, "Size in micro steps (0.1 contract = 1 MNQ / MES); never skip for size", group = gZ)
+sizeFlK  = input.float(0.5, "Sizing stop floor (x ATR14): size as if the stop were at least this wide", step = 0.1, minval = 0, group = gZ)
 
 // ───────── Common
 mt  = syminfo.mintick
@@ -660,9 +662,9 @@ var float tT1 = na
 var float tT2 = na
 var float tDraw = na
 var string tId = "L"
-var int tQty = 0
-var int tQ1 = 0
-var int tQ2 = 0
+var float tQty = 0.0
+var float tQ1 = 0.0
+var float tQ2 = 0.0
 curPos = strategy.position_size
 limitOnly = entryType == "Limit only (IFVG / first FVG)"
 if pDir != 0 and curPos == 0 and na(pLim) and limitOnly and bar_index > pBar
@@ -702,14 +704,17 @@ if pDir != 0 and curPos == 0
         t1 := na(t1) ? capT : pDir == 1 ? math.min(t1, capT) : math.max(t1, capT)
         t2 := na(t2) ? capT : pDir == 1 ? math.min(t2, capT) : math.max(t2, capT)
         dr := pDir == 1 ? math.min(dr, capT) : math.max(dr, capT)
-    perC = math.abs(eRef - stp) * syminfo.pointvalue + 2 * 2.5 + 2 * mt * syminfo.pointvalue
+    stpD = math.max(math.abs(eRef - stp), sizeFlK * atr)
+    qStep = useMicro ? 0.1 : 1.0
+    perC = stpD * syminfo.pointvalue + 2 * 2.5 + 2 * mt * syminfo.pointvalue
     riskUSD = strategy.equity * riskPct / 100 * (isCT ? ctRiskK : 1.0)
-    int qty = dynSize ? math.min(maxQty, int(math.floor(riskUSD / perC))) : nQty
-    int a1 = dynSize ? (qty >= 2 ? math.max(1, int(math.round(qty * tp1Pct / 100))) : qty) : q1
-    int a2 = dynSize ? (qty >= 3 ? math.max(1, int(math.round(qty * tp2Pct / 100))) : 0) : q2
-    if a1 + a2 > qty
-        a2 := math.max(0, qty - a1)
-    ok = not na(t1) and (pDir == -1 ? eRef < stp : eRef > stp) and (not limitOnly or not na(pLim)) and qty >= 1 and pdOk(pDir)
+    float qRaw = math.floor(riskUSD / perC / qStep) * qStep
+    float qty = dynSize ? math.min(maxQty, useMicro ? math.max(qStep, qRaw) : qRaw) : nQty
+    float a1 = dynSize ? (qty >= 2 * qStep ? math.max(qStep, math.round(qty * tp1Pct / 100 / qStep) * qStep) : qty) : q1
+    float a2 = dynSize ? (qty >= 3 * qStep ? math.max(qStep, math.round(qty * tp2Pct / 100 / qStep) * qStep) : 0.0) : q2
+    if a1 + a2 > qty - qStep / 2 and a2 > 0
+        a2 := math.max(0.0, math.round((qty - a1) / qStep) * qStep)
+    ok = not na(t1) and (pDir == -1 ? eRef < stp : eRef > stp) and (not limitOnly or not na(pLim)) and qty >= qStep / 2 and pdOk(pDir)
     gone = bar_index - pBar > armBars or (pDir == -1 ? high >= stp : low <= stp) or (not na(t1) and (pDir == -1 ? low <= t1 : high >= t1))
     eId = pDir == 1 ? "L" : "S"
     if gone
@@ -735,11 +740,11 @@ if pDir != 0 and curPos == 0
 if curPos != 0
     pDir := 0
     openQ = math.abs(curPos)
-    st = openQ < tQty ? strategy.position_avg_price : tStop
+    st = openQ < tQty - 0.05 ? strategy.position_avg_price : tStop
     strategy.cancel(tId == "L" ? "S" : "L")
-    if openQ == tQty
+    if math.abs(openQ - tQty) < 0.05
         strategy.exit(tId + "-T1", tId, qty = tQ1, limit = tT1, stop = st, comment_profit = "TP1", comment_loss = "SL")
-    if tQ2 > 0 and openQ > tQty - tQ1 - tQ2
+    if tQ2 > 0 and openQ > tQty - tQ1 - tQ2 + 0.05
         strategy.exit(tId + "-T2", tId, qty = tQ2, limit = tT2, stop = st, comment_profit = "TP2", comment_loss = "SL/BE")
     strategy.exit(tId + "-R", tId, limit = tDraw, stop = st, comment_profit = "OC", comment_loss = "SL/BE")
 if flatNow

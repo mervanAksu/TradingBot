@@ -55,3 +55,39 @@ Reading:
   (avg loss 2,348 vs 1,085) without raising the payoff enough. Keep market entries for now; revisit the stop as
   "beyond the entry array" rather than an ATR floor.
 - Next: C on top of A (not B); A with counter-trend = Skip; same on ES1! 15m and NQ1! 5m.
+
+## Round 3 (v3.1 / v3.2) — 2026-11-27, NQ1! / MNQ1! 15m, 2026-06-01 .. 2026-11-27
+
+TradingView script versions: v4.0 = file v3.1 (nested PD + dynamic risk), v5.0 = file v3.2 (sizing fix attempt).
+Baseline A (round 2, fixed 4 NQ, structure bias, PD off): 224 legs, PF 0.95, net -9,670, long PF 0.59, short PF 2.11.
+
+| Run | Symbol | Settings | Legs | Win % | PF | Net $ | Max DD | Long PF / net | Short PF / net |
+|---|---|---|---|---|---|---|---|---|---|
+| R1 | NQ1! | v3.1 defaults: PD net>=2, PD bias (D zone), dynamic 5% | 138 | 1.4 | 0.06 | -47,460 | 47.5% | 0.00 / -16,645 | 0.08 / -30,815 |
+| R2 | NQ1! | PD net>=2, PD bias, fixed 4 | 300 | 9.7 | 0.58 | -86,985 | 115k | 0.41 / -93,260 | 1.12 / +6,275 |
+| R2s | NQ1! | PD net>=2, **structure bias**, fixed 4 | 199 | 17.1 | 0.93 | -11,295 | 92k | 0.61 / -46,740 | 1.87 / +35,445 |
+| R4 | NQ1! | PD off, structure bias, dynamic 5% (v3.1) | 75 | 2.7 | 0.04 | -31,980 | 32.0% | 0.04 / -17,560 | 0.04 / -14,420 |
+| R4b | NQ1! | same, v3.2 (0.1 steps) | 70 | 11.4 | 0.31 | -20,125 | 20.4% | 0.18 / -13,480 | 0.48 / -6,645 |
+| R4m | MNQ1! | same, v3.2 integer MNQ, max 400, comm 0.62 | 190 | 20.0 | 0.43 | -19,911 | 24.8% | 0.43 / -12,710 | 0.43 / -7,201 |
+
+Findings
+1. **PD as the HTF bias is wrong in a falling market.** With bias = daily PD zone, price sat in the daily discount most of the period,
+   so buys counted as with-trend (full targets) and sells as counter-trend (capped, half risk). Longs: 161 legs, PF 0.41.
+   ICT reading: PD tells *where* to act within the order flow, not *which way* the order flow runs.
+2. **PD as a location filter on top of structure bias (R2s) ~ neutral**: PF 0.93 vs 0.95, 11% fewer legs, short edge kept (PF 1.87).
+3. **Dynamic sizing hurt badly, for two separate reasons.**
+   a) Full-size NQ: once risk fell to the 1% floor, wide-stop setups could not afford 1 contract and were skipped; the trades that remained
+      were tight-stop ones that mostly stopped on the entry bar (survivorship of the worst setups). Tight stops early also produced 40-lot trades.
+   b) TradingView futures backtests reject fractional qty (0.1 NQ steps were rounded/refused; no trades after 2026-10-27), so the micro-step idea
+      only works on the micro symbol itself (MNQ1!/MES1!).
+   c) On MNQ with integer sizing (R4m) PF is still 0.43: equal-risk sizing weights tight-stop setups far more than wide-stop setups, and the
+      fixed-size profit came mostly from wide-stop (larger-range) setups. So tight-stop setups have negative expectancy here.
+4. Most stop-outs happen on the entry bar (15m). Stop placement (SMR extreme + 2 ticks) is too tight for 15m noise.
+
+Not run (quota): R3 all-TF agree, R5 macro + conf>=4, R6 ES15, R7 NQ5, R8 skip CT.
+
+Next (proposed)
+- Bias = structure (default), PD = location filter (default `biasSrc` = Structure).
+- Sizing on MNQ/MES symbols; risk 5% only after the edge is positive at fixed size; add min stop distance for sizing AND for the actual stop
+  (e.g. stop = max(SMR extreme, entry ± 0.5-1 ATR) or beyond the entry FVG/OB) — re-test round 2 B idea with the stop beyond the array.
+- Filter or down-weight tight-stop setups (stop < k x ATR) instead of up-sizing them.
