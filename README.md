@@ -12,6 +12,7 @@ no broker integration, not financial advice.
 | `pine/lib/` | Pine v6 detector libraries (`ict_core`, `ict_time`) |
 | `pine/indicators/` | `mmxm_v2` (liquidity rays, OC, SMR score, phase engine), `ict_dr_dol`, levels viewer |
 | `pine/strategies/` | `mmxm_v2.pine` v3.3 — HTF structure bias, fixed size; nested premium/discount filter and dynamic % risk are optional (off) |
+| `research/` | Python port of the strategy and a local backtester (no TradingView needed) |
 | `backtests/` | one report per backtest round |
 | `scripts/` | transcript download + cleaning helpers |
 
