@@ -1,5 +1,5 @@
 //@version=6
-// ICT MMXM v2 strategy v3.2 — nested premium/discount + dynamic risk (micro-step sizing). (Base: indicator) — liquidity rays, OC from relative-equal highs/lows, market-phase engine (Quarterly-Theory style
+// ICT MMXM v2 strategy v3.3 — confirmation-order and flat-time fixes; defaults = round 2 run A (structure bias, fixed size, PD filter off). (Base: indicator) — liquidity rays, OC from relative-equal highs/lows, market-phase engine (Quarterly-Theory style
 // time grid + observed price behaviour), sequential SMT (SSMT) vs a correlated index, SMR signal with confluence score.
 // Ideas: kb/mmxm-spec.md, kb/concepts/{relative-equal-hl, smt, session-ranges, power-of-3}.md; quarter grid inspired by
 // Daye's Quarterly Theory (day 18:00-18:00 NY in four 6h quarters, each 6h session in four 90-min quarters, AMDX roles).
@@ -45,7 +45,7 @@ minRoom   = input.float(15.0, "Min room entry -> TP1 (points; NQ 15, ES 4)", min
 armBars   = input.int(30, "Order valid for N bars after SMR", minval = 3, group = gR)
 macroOn   = input.bool(false, "Entries only in macro windows (xx:50-xx:10)", group = gR)
 phaseGate = input.bool(true, "Phase gate: no entry while the last quarter was CONS and no expansion yet", group = gR)
-flatOn    = input.bool(true, "Flat at 15:55 NY (intraday)", group = gR)
+flatOn    = input.bool(true, "Flat by 15:55 NY (intraday)", group = gR, tooltip = "Closes at the last bar open that is not later than 15:55: 15:55 on 1m / 5m, 15:45 on 15m, 15:00 on 1H.")
 
 gB = "HTF bias"
 biasTF  = input.timeframe("D", "Bias timeframe (structure)", group = gB)
@@ -63,7 +63,7 @@ expK    = input.float(1.3, "Expansion: range > k x baseline", step = 0.05, group
 showQ   = input.bool(false, "Draw quarter boundaries on the price chart", group = gP)
 
 gK = "Nested premium / discount"
-pdMode  = input.string("Net agreement >= min", "Premium/discount filter", options = ["Net agreement >= min", "All timeframes agree", "Off"], group = gK, tooltip = "Each timeframe gets a dealing range (last swing low -> swing high). Below 50% = discount (votes long), above = premium (votes short), inside the band = equilibrium (no vote). Buys need net discount votes, sells net premium votes.")
+pdMode  = input.string("Off", "Premium/discount filter", options = ["Net agreement >= min", "All timeframes agree", "Off"], group = gK, tooltip = "Each timeframe gets a dealing range (last swing low -> swing high). Below 50% = discount (votes long), above = premium (votes short), inside the band = equilibrium (no vote). Buys need net discount votes, sells net premium votes.")
 pdTF1   = input.timeframe("D", "Range TF 1 (top, also HTF bias)", group = gK)
 pdTF2   = input.timeframe("240", "Range TF 2", group = gK)
 pdTF3   = input.timeframe("60", "Range TF 3", group = gK)
@@ -71,11 +71,11 @@ pdChart = input.bool(true, "Use the chart timeframe as TF 4", group = gK)
 pdPiv   = input.int(3, "Range swing strength (bars each side)", minval = 1, group = gK)
 pdBand  = input.float(5.0, "Equilibrium band (+/- % of range around 50%)", step = 1.0, minval = 0, group = gK)
 pdMin   = input.int(2, "Min net agreement (agreeing TFs - opposing TFs)", minval = 1, maxval = 4, group = gK)
-biasSrc = input.string("Premium/discount of TF 1", "HTF bias for counter-trend rule", options = ["Premium/discount of TF 1", "Structure (bias TF swing breaks)"], group = gK)
+biasSrc = input.string("Structure (bias TF swing breaks)", "HTF bias for counter-trend rule", options = ["Premium/discount of TF 1", "Structure (bias TF swing breaks)"], group = gK)
 showPD  = input.bool(true, "Show premium/discount + risk table", group = gK)
 
 gZ = "Position sizing"
-sizeMode = input.string("Dynamic % risk", "Sizing", options = ["Dynamic % risk", "Fixed contracts"], group = gZ)
+sizeMode = input.string("Fixed contracts", "Sizing", options = ["Dynamic % risk", "Fixed contracts"], group = gZ)
 baseRisk = input.float(5.0, "Base risk per trade (% of equity at the starting balance)", step = 0.5, minval = 0.1, group = gZ)
 minRisk  = input.float(1.0, "Risk floor (%)", step = 0.25, minval = 0.1, group = gZ)
 maxRisk  = input.float(8.0, "Risk ceiling (%)", step = 0.5, group = gZ)
@@ -88,7 +88,7 @@ ctRiskK  = input.float(0.5, "Counter-trend trades: risk multiplier", step = 0.1,
 maxQty   = input.int(40, "Max contracts", minval = 1, group = gZ)
 tp1Pct   = input.float(50.0, "TP1 share of contracts (%)", step = 5, group = gZ)
 tp2Pct   = input.float(25.0, "TP2 share of contracts (%)", step = 5, group = gZ)
-useMicro = input.bool(true, "Size in micro steps (0.1 contract = 1 MNQ / MES); never skip for size", group = gZ)
+useMicro = input.bool(false, "Size in micro steps (0.1 contract); never skip for size", group = gZ, tooltip = "TradingView futures backtests do not accept fractional contracts. For micro sizing run on MNQ1! / MES1! instead.")
 sizeFlK  = input.float(0.5, "Sizing stop floor (x ATR14): size as if the stop were at least this wide", step = 0.1, minval = 0, group = gZ)
 
 // ───────── Common
@@ -532,6 +532,7 @@ f_macro(t) =>
 
 var int   rDir = 0      // 1 = watching a sell-model SMR, -1 = buy-model SMR
 var float rExt = na
+var int   rExtB = na    // bar that set rExt (raid extreme)
 var int   rBar = na
 var float rCisd = na
 var float rMss = na
@@ -543,6 +544,7 @@ var bool  rTw = false
 if mDir == 1 and rDir == 0 and not na(bslTaken) and bslTaken > mHi and (not zoneOn or high > eq)
     rDir := 1
     rExt := high
+    rExtB := bar_index
     rBar := bar_index
     rCisd := f_seriesOpen(true)
     rMss := lastSL
@@ -553,6 +555,7 @@ if mDir == 1 and rDir == 0 and not na(bslTaken) and bslTaken > mHi and (not zone
 if mDir == -1 and rDir == 0 and not na(sslTaken) and sslTaken < mLo and (not zoneOn or low < eq)
     rDir := -1
     rExt := low
+    rExtB := bar_index
     rBar := bar_index
     rCisd := f_seriesOpen(false)
     rMss := lastSH
@@ -584,18 +587,23 @@ if rDir != 0
         fI := false
     if rDir == 1 and high > rExt
         rExt := high
+        rExtB := bar_index
         rCisd := f_seriesOpen(true)
         fC := false
         fM := false
         fI := false
     if rDir == -1 and low < rExt
         rExt := low
+        rExtB := bar_index
         rCisd := f_seriesOpen(false)
         fC := false
         fM := false
         fI := false
-    fC := fC or (rDir == 1 ? low <= rCisd - mt : high >= rCisd + mt)
-    fM := fM or (not na(rMss) and (rDir == 1 ? low <= rMss - mt : high >= rMss + mt))
+    // The raid extreme must come first. On the bar that sets it, the opposite wick may be older than the extreme, so only the
+    // close is known to be later; trade-through (wick) counts from the next bar on.
+    pxC = bar_index > rExtB ? (rDir == 1 ? low : high) : close
+    fC := fC or (rDir == 1 ? pxC <= rCisd - mt : pxC >= rCisd + mt)
+    fM := fM or (not na(rMss) and (rDir == 1 ? pxC <= rMss - mt : pxC >= rMss + mt))
     fI := fI or (not na(rIfvg) and (rDir == 1 ? close < rIfvg : close > rIfvg))
     ss = rDir == 1 ? ssBear : ssBull
     hq = rDir == 1 ? rExt >= hLo + 0.75 * (hHi - hLo) : rExt <= hLo + 0.25 * (hHi - hLo)
@@ -650,9 +658,9 @@ if postDir != 0
 
 // ───────── Orders: low-risk entry after SMR (IFVG retest limit if the IFVG fired, else market), stop beyond SMR,
 // TP1 = nearest opposite liquidity ray >= minRoom away (fallback OC near edge / event horizon), TP2 = OC near edge, runner = OC far side
-nyH = hour(time, tz)
-nyM = minute(time, tz)
-flatNow = flatOn and timeframe.isintraday and (nyH > 15 or (nyH == 15 and nyM >= 55)) and nyH < 18
+// close_all fills at the next bar's open, so exit when waiting one more bar would fill after 15:55
+nyClose = hour(time_close, tz) * 60 + minute(time_close, tz)
+flatNow = flatOn and timeframe.isintraday and nyClose + timeframe.in_seconds() / 60 > 15 * 60 + 55 and nyClose < 18 * 60
 phBase = array.size(rngs) > 0 ? array.avg(rngs) : 0.0
 phBlock = lastPhase == "CONS" and (qH - qL) < phBase
 canT = (not macroOn or f_macro(time_close)) and not flatNow and (not phaseGate or not phBlock)

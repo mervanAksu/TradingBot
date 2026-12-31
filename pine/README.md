@@ -147,3 +147,12 @@ MMXM sell + buy model on the chart TF, HTF dealing range for premium/discount.
 - Dynamic sizing: base 5% of equity; ±10% equity vs start -> x(1+0.15) / x(1-0.35); 10% DD from peak -> x0.75;
   last 10 trades net +/- -> x1.15 / x0.85; clamp 1%..8%; contracts = risk$ / (stop pts x point value + fees); TP1 50%, TP2 25%, runner rest.
 - New inputs appended (in_42..in_64) so earlier ids stay valid. Backup of v3.0: ~/mmxm_v2_v30_backup.pine (VM) + TradingView version history.
+
+## mmxm_v2 strategy v3.3 (2026-12-31) — NOT yet compiled or backtested on TradingView
+- **Confirmation order (also in `indicators/mmxm_v2.pine`).** CISD / MSS were tested against the full range of the bar that made
+  the raid extreme, so a wick older than the raid could count as confirmation. On that bar only the close counts now;
+  trade-through (Q8) applies from the next bar on. `strategies/mmxm_v1.pine` (retired) still has the old logic.
+- **Defaults = round 2 run A:** bias = daily structure, premium/discount filter off, fixed 4 contracts, micro steps off.
+- **Flat time:** exits at the last bar open not later than 15:55 NY (1m/5m 15:55, 15m 15:45, 1H 15:00). Before, a 15m chart
+  closed at about 16:15.
+- Input order is unchanged, so `in_*` ids stay valid. Results of v3.2 and earlier are not comparable: re-run A first.
